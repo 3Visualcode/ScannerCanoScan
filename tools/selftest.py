@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 from scanner_app import (BED_H_MM, BED_W_MM, area_args, autocrop_sel_mm,
                          canvas_to_mm, describe_sel, mm_to_canvas,
-                         rect_to_sel_mm, to_cygpath)
+                         rect_to_sel_mm, to_cygpath, write_pdf)
 from tools.mock_scanimage import from_cygpath
 
 FAILURES = []
@@ -124,6 +124,38 @@ def test_paths():
     check("cygwin path back to windows", back == r"C:\Users\me\Scans\a.png", back)
 
 
+def test_pdf():
+    print("multi-page PDF")
+    import tempfile
+    from PIL import PdfParser
+    d = tempfile.mkdtemp(prefix="selftest_pdf_")
+    pages = []
+    for i, (mode, dpi) in enumerate((("RGB", 300), ("L", 150), ("1", 600))):
+        p = os.path.join(d, f"p{i}.png")
+        # 1 x 2 inches at the given DPI
+        Image.new(mode, (dpi, 2 * dpi), 128 if mode != "RGB" else (200, 100, 50)).save(p)
+        pages.append((p, dpi))
+    out = os.path.join(d, "out.pdf")
+    write_pdf(pages, out)
+    with PdfParser.PdfParser(out) as pdf:
+        count = len(pdf.pages)
+        sizes = []
+        for ref in pdf.pages:
+            box = pdf.read_indirect(ref)[b"MediaBox"]
+            sizes.append((round(box[2]), round(box[3])))
+    check("all pages are in one PDF", count == 3, str(count))
+    check("each page keeps its physical size (1 x 2 in = 72 x 144 pt)",
+          all(s == (72, 144) for s in sizes), str(sizes))
+    check("no partial file left behind", not os.path.exists(out + ".part"))
+    try:
+        write_pdf([], out)
+        check("an empty page list is refused", False)
+    except ValueError:
+        check("an empty page list is refused", True)
+    import shutil
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def test_labels():
     print("labels")
     check("full-bed label", "full bed" in describe_sel(None), describe_sel(None))
@@ -134,7 +166,7 @@ def test_labels():
 
 if __name__ == "__main__":
     for fn in (test_geometry, test_selection, test_area_args, test_autocrop,
-               test_paths, test_labels):
+               test_paths, test_pdf, test_labels):
         fn()
     print()
     if FAILURES:

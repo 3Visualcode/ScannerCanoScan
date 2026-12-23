@@ -11,6 +11,7 @@ A Tk window opens for a moment and closes by itself.
 import os
 import sys
 import tempfile
+import time
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +28,8 @@ from tools.mock_scanimage import DOC_MM                      # noqa: E402
 
 OUT_DIR = os.path.join(tempfile.gettempdir(), "scannercanoscan_smoketest")
 os.makedirs(OUT_DIR, exist_ok=True)
+for _f in os.listdir(OUT_DIR):           # leftovers from an interrupted run
+    os.remove(os.path.join(OUT_DIR, _f))
 scanner_app.SCAN_DIR = OUT_DIR
 
 FAILURES = []
@@ -51,8 +54,22 @@ def event(x, y):
     return types.SimpleNamespace(x=x, y=y)
 
 
+def wait_idle(app, timeout=60):
+    """Let background work finish (e.g. the scanner check the app starts
+    200 ms after launch): actions that respect app.busy would be ignored."""
+    end = time.time() + timeout
+    while app.busy and time.time() < end:
+        app.update()
+        time.sleep(0.05)
+    app.update()
+
+
 def main():
     app = scanner_app.ScannerApp()
+    # The test calls every job directly on this thread. Background jobs (like the
+    # scanner check the app starts 200 ms after launch) need a running mainloop
+    # to update the UI, which a test driven by update() does not have.
+    app._start_bg = lambda fn, *args: None
     app.geometry("980x640")
     app.update()
 
@@ -107,10 +124,12 @@ def main():
     check("a file was written", len(files) == 1, ", ".join(files))
     if files:
         from PIL import Image
-        img = Image.open(os.path.join(OUT_DIR, files[0]))
+        # Close the file: an open handle stops Windows from deleting it later.
+        with Image.open(os.path.join(OUT_DIR, files[0])) as img:
+            size = img.size
         expect = (round(sel[2] * 150 / 25.4), round(sel[3] * 150 / 25.4))
         check("the file has the pixel size implied by area x DPI",
-              img.size == expect, f"{img.size} vs {expect}")
+              size == expect, f"{size} vs {expect}")
 
     print("reset")
     app.clear_selection()
@@ -128,6 +147,72 @@ def main():
         app.update()
         check(f"{fmt} output written",
               any(f.endswith(ext) for f in os.listdir(OUT_DIR)))
+        if fmt == "PDF":
+            check("PDF is converted locally: scanimage is asked for PNG",
+                  "--format=png" in last_call(), " ".join(last_call()))
+
+    print("multi-page PDF")
+    from PIL import PdfParser
+    before = set(os.listdir(OUT_DIR))
+    app.dpi_var.set("75")
+    for _ in range(3):
+        app._add_page_job()
+        app.update()
+    check("three pages collected", len(app.pages) == 3, str(len(app.pages)))
+    check("Save PDF is enabled", str(app.btn_save_pdf.cget("state")) == "normal")
+    wait_idle(app)
+    app.do_remove_page()
+    app.update()
+    check("remove last page leaves two", len(app.pages) == 2)
+    pages_dir = app.pages_dir
+    app._save_pdf_job()
+    app.update()
+    pdfs = [f for f in set(os.listdir(OUT_DIR)) - before if f.endswith(".pdf")]
+    check("one PDF written", len(pdfs) == 1, ", ".join(pdfs))
+    if pdfs:
+        with PdfParser.PdfParser(os.path.join(OUT_DIR, pdfs[0])) as pdf:
+            n = len(pdf.pages)
+        check("the PDF has two pages", n == 2, str(n))
+    check("pages cleared after saving", app.pages == [] and not os.path.exists(pages_dir))
+    check("Save PDF is disabled again", str(app.btn_save_pdf.cget("state")) == "disabled")
+
+    print("settings panel scrolling")
+    app.geometry("980x420")
+    app.update()
+    first, last = app.side_canvas.yview()
+    check("a short window makes the settings panel scrollable", last < 1.0, f"{first}-{last}")
+    app.side_canvas.yview_moveto(1.0)
+    app.update()
+    check("it scrolls to the bottom", app.side_canvas.yview()[1] >= 0.999)
+    app.geometry("980x1000")
+    app.update()
+    check("a tall window needs no scrolling", app.side_canvas.yview() == (0.0, 1.0),
+          str(app.side_canvas.yview()))
+    app.geometry("980x640")
+    app.update()
+
+    print("cancel")
+    check("the mock is force-stopped (kill.exe is only for the real scanimage)",
+          scanner_app.interrupt_scanimage(types.SimpleNamespace(pid=1)) is False)
+    wait_idle(app)
+    target = os.path.join(OUT_DIR, "cancelled.png")
+    app._cancel = True          # as if Cancel was pressed as the scan started
+    try:
+        app._scan_to_file(75, "Color", "png", target)
+        check("a cancelled scan raises ScanCancelled", False)
+    except scanner_app.ScanCancelled:
+        check("a cancelled scan raises ScanCancelled", True)
+    app.update()
+    check("no file is left by a cancelled scan", not os.path.exists(target))
+    check("the scanimage process is gone", app.proc is None)
+    check("Cancel is disabled again", str(app.btn_cancel.cget("state")) == "disabled")
+    before_pages = len(app.pages)
+    try:
+        app._add_page_job()
+    except scanner_app.ScanCancelled:
+        pass
+    check("a cancelled page is not added to the PDF", len(app.pages) == before_pages)
+    app._cancel = False
 
     print("version")
     check("version is in the window title", scanner_app.APP_VERSION in app.title(),
