@@ -7,6 +7,7 @@ scanner accessed through the WinUSB driver (installed once with Zadig).
 No external runtime dependencies: everything is bundled inside the executable.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -40,6 +41,43 @@ SCAN_DIR = os.path.join(APP_DIR, "Scans")
 MODES = {"Color": "Color", "Grayscale": "Gray", "Black & white": "Lineart"}
 DPI_VALUES = ["75", "150", "300", "600"]
 FORMATS = ["PNG", "JPEG", "PDF", "TIFF"]
+
+# Mode / DPI / format are remembered between runs. Stored per user, not next to
+# the exe (which may sit in a read-only folder such as Program Files).
+# SCANNERCANOSCAN_SETTINGS overrides the path (the tests use a temp file).
+SETTINGS_FILE = os.environ.get("SCANNERCANOSCAN_SETTINGS") or os.path.join(
+    os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME, "settings.json")
+DEFAULT_SETTINGS = {"mode": "Color", "dpi": "300", "format": "PNG"}
+SETTING_CHOICES = {"mode": list(MODES), "dpi": DPI_VALUES, "format": FORMATS}
+
+
+def load_settings(path=None):
+    """Saved settings, falling back to the defaults for anything missing,
+    unreadable or no longer offered (e.g. a DPI removed in a later version)."""
+    settings = dict(DEFAULT_SETTINGS)
+    try:
+        with open(path or SETTINGS_FILE, encoding="utf-8") as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return settings
+    if isinstance(saved, dict):
+        for key, choices in SETTING_CHOICES.items():
+            if str(saved.get(key)) in choices:
+                settings[key] = str(saved[key])
+    return settings
+
+
+def save_settings(settings, path=None):
+    """Best effort: failing to remember settings must never break a scan."""
+    path = path or SETTINGS_FILE
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(settings, fh, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 # Full flatbed area in mm (the backend default is only 103x76mm).
 BED_W_MM = 215.0
@@ -318,23 +356,29 @@ class ScannerApp(tk.Tk):
             anchor="w", pady=(0, 8)
         )
 
+        saved = load_settings()
+
         ttk.Label(left, text="Mode").pack(anchor="w")
-        self.mode_var = tk.StringVar(value="Color")
+        self.mode_var = tk.StringVar(value=saved["mode"])
         ttk.Combobox(
             left, textvariable=self.mode_var, values=list(MODES), state="readonly", width=18
         ).pack(anchor="w", pady=(0, 8))
 
         ttk.Label(left, text="Resolution (DPI)").pack(anchor="w")
-        self.dpi_var = tk.StringVar(value="300")
+        self.dpi_var = tk.StringVar(value=saved["dpi"])
         ttk.Combobox(
             left, textvariable=self.dpi_var, values=DPI_VALUES, state="readonly", width=18
         ).pack(anchor="w", pady=(0, 8))
 
         ttk.Label(left, text="File format").pack(anchor="w")
-        self.fmt_var = tk.StringVar(value="PNG")
+        self.fmt_var = tk.StringVar(value=saved["format"])
         ttk.Combobox(
             left, textvariable=self.fmt_var, values=FORMATS, state="readonly", width=18
         ).pack(anchor="w", pady=(0, 16))
+
+        # Save as soon as a choice changes, so it survives even a crash.
+        for var in (self.mode_var, self.dpi_var, self.fmt_var):
+            var.trace_add("write", lambda *_: self._save_settings())
 
         self.btn_preview = ttk.Button(left, text="Preview (75 DPI)", command=self.do_preview)
         self.btn_preview.pack(fill="x", pady=2)
@@ -611,6 +655,10 @@ class ScannerApp(tk.Tk):
         for btn in (self.btn_remove_page, self.btn_save_pdf, self.btn_discard):
             btn.configure(state=state)
         self.btn_save_pdf.configure(text=f"Save PDF ({n} pages)" if n else "Save PDF")
+
+    def _save_settings(self):
+        save_settings({"mode": self.mode_var.get(), "dpi": self.dpi_var.get(),
+                       "format": self.fmt_var.get()})
 
     def _on_close(self):
         if self.pages and not messagebox.askyesno(

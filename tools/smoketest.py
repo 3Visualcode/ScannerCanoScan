@@ -22,6 +22,11 @@ if os.path.exists(LOG):
     os.remove(LOG)
 os.environ["SCANNERCANOSCAN_SCANIMAGE"] = os.path.join(ROOT, "tools", "mock_scanimage.py")
 os.environ["SCANNERCANOSCAN_MOCK_LOG"] = LOG
+# The test changes mode/DPI/format: keep that away from the user's real settings.
+SETTINGS = os.path.join(tempfile.gettempdir(), "smoketest_settings.json")
+if os.path.exists(SETTINGS):
+    os.remove(SETTINGS)
+os.environ["SCANNERCANOSCAN_SETTINGS"] = SETTINGS
 
 import scanner_app                                          # noqa: E402
 from tools.mock_scanimage import DOC_MM                      # noqa: E402
@@ -214,11 +219,27 @@ def main():
     check("a cancelled page is not added to the PDF", len(app.pages) == before_pages)
     app._cancel = False
 
+    print("remembered settings")
+    app.mode_var.set("Grayscale")
+    app.dpi_var.set("600")
+    app.fmt_var.set("JPEG")
+    saved = scanner_app.load_settings()
+    check("a changed choice is saved straight away",
+          saved == {"mode": "Grayscale", "dpi": "600", "format": "JPEG"}, str(saved))
+
     print("version")
     check("version is in the window title", scanner_app.APP_VERSION in app.title(),
           app.title())
 
     app.destroy()
+
+    restarted = scanner_app.ScannerApp()
+    restarted._start_bg = lambda fn, *args: None
+    restarted.update()
+    got = (restarted.mode_var.get(), restarted.dpi_var.get(), restarted.fmt_var.get())
+    check("a restarted app comes back with the saved choices",
+          got == ("Grayscale", "600", "JPEG"), str(got))
+    restarted.destroy()
 
 
 if __name__ == "__main__":

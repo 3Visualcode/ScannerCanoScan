@@ -13,6 +13,9 @@ Added:
   short to show every button. The status bar no longer covers its last button.
   The mouse wheel over a drop-down scrolls the panel instead of silently
   changing the mode, DPI or format.
+- **Remembered settings** — Mode, Resolution and File format are restored on
+  the next start. Saved as soon as they change, per user, in
+  `%APPDATA%\ScannerCanoScan\settings.json`.
 
 Fixed:
 - Cancel no longer leaves the scanner undetectable ("no SANE devices found"):

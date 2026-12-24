@@ -17,7 +17,8 @@ from PIL import Image, ImageDraw
 
 from scanner_app import (BED_H_MM, BED_W_MM, area_args, autocrop_sel_mm,
                          canvas_to_mm, describe_sel, mm_to_canvas,
-                         rect_to_sel_mm, to_cygpath, write_pdf)
+                         DEFAULT_SETTINGS, load_settings, rect_to_sel_mm,
+                         save_settings, to_cygpath, write_pdf)
 from tools.mock_scanimage import from_cygpath
 
 FAILURES = []
@@ -164,9 +165,30 @@ def test_labels():
           describe_sel((10.0, 20.0, 100.0, 150.0)))
 
 
+def test_settings():
+    print("remembered settings")
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="selftest_settings_")
+    path = os.path.join(d, "sub", "settings.json")     # folder created on save
+    check("no file yet gives the defaults", load_settings(path) == DEFAULT_SETTINGS)
+    wanted = {"mode": "Black & white", "dpi": "600", "format": "TIFF"}
+    save_settings(wanted, path)
+    check("saved settings load back", load_settings(path) == wanted, str(load_settings(path)))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write('{"mode": "Sepia", "dpi": 150, "format": "PDF"}')
+    check("unknown values fall back, valid ones are kept",
+          load_settings(path) == {"mode": "Color", "dpi": "150", "format": "PDF"},
+          str(load_settings(path)))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("not json")
+    check("a corrupt file gives the defaults", load_settings(path) == DEFAULT_SETTINGS)
+    shutil.rmtree(d, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for fn in (test_geometry, test_selection, test_area_args, test_autocrop,
-               test_paths, test_pdf, test_labels):
+               test_paths, test_pdf, test_labels, test_settings):
         fn()
     print()
     if FAILURES:
