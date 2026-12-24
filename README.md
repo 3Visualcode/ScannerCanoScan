@@ -23,6 +23,7 @@ One single portable executable: **`ScannerCanoScan.exe`**. No installation, no W
 - Modes: Color / Grayscale / Black & white
 - Resolution: 75–600 DPI (these are USB 1.1 scanners — 600 DPI takes minutes)
 - Output formats: PNG, JPEG, PDF, TIFF
+- **Multi-page PDF** — scan several pages one after another into a single PDF
 - Full A4 flatbed area by default
 - 100% portable: a single `.exe`, nothing else to install
 
@@ -145,6 +146,14 @@ its own driver for the scanner as usual. Running Zadig again re-enables this app
 
 A single click on the preview (or **Reset to full area**) goes back to the whole
 bed. The selection survives further previews, so you can refine it.
+
+**Cancel scan** stops a preview or scan that is in progress. Nothing is saved.
+
+**Multi-page PDF:** put the first page on the glass and click **Scan page + add
+to PDF**. Swap the page and click it again for each further page (mode, DPI and
+area can differ per page). **Remove last page** drops a bad scan, **Save PDF**
+writes all pages into one file in `Scans\`, and **Discard pages** throws them
+away. The app warns you if you close it with unsaved pages.
 
 ## 🔧 How it works
 

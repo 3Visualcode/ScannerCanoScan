@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Added:
+- **Multi-page PDF** — "Scan page + add to PDF" collects pages one at a time;
+  "Save PDF" writes them into a single PDF (each page keeps its physical size).
+  "Remove last page" and "Discard pages" fix mistakes; closing the app with
+  unsaved pages asks for confirmation.
+- **Cancel scan** — stops a preview or scan in progress; nothing is saved and a
+  cancelled page is not added to the PDF.
+- The settings panel scrolls (scroll bar / mouse wheel) when the window is too
+  short to show every button. The status bar no longer covers its last button.
+  The mouse wheel over a drop-down scrolls the panel instead of silently
+  changing the mode, DPI or format.
+- **Remembered settings** — Mode, Resolution and File format are restored on
+  the next start. Saved as soon as they change, per user, in
+  `%APPDATA%\ScannerCanoScan\settings.json`.
+
+Fixed:
+- Cancel no longer leaves the scanner undetectable ("no SANE devices found"):
+  scanimage is sent SIGINT via Cygwin's kill.exe so it calls sane_cancel,
+  instead of being killed mid-transfer. Needs `sane-win64\bin\kill.exe`.
+- PDF output: the bundled scanimage cannot write PDF, so the app now scans to
+  PNG and converts with Pillow.
+
 ## 1.1.0
 
 Added:

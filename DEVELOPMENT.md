@@ -41,6 +41,14 @@ USB scanner → WinUSB driver (Microsoft, installed with Zadig)
   cygpng16-16.dll, cygz.dll, cyggcc_s-seh-1.dll` — careful:
   `cyggcc_s-seh-1.dll` does NOT show up as a direct dependency; it is needed
   by `cygjpeg-8.dll` (missing → exit 0xC0000135).
+- **`bin\kill.exe`** (Cygwin 3.6.9, from `cygwin-3.6.9-1-x86_64.tar.xz` on
+  mirrors.kernel.org/sourceware/cygwin, SHA-512 checked against `setup.ini`).
+  Cancel uses `kill.exe -INT -W <winpid>` so scanimage gets a real SIGINT and
+  calls `sane_cancel`. `TerminateProcess` instead leaves the scanner mid-transfer
+  and undetectable ("no SANE devices found") until it is replugged; a console
+  Ctrl+C is ignored by Cygwin because scanimage's output is redirected. It must
+  match the version of `cygwin1.dll`: update both together. Missing → Cancel
+  falls back to a forced stop.
 - **Cygwin layout**: the root `/` = parent folder of `bin\cygwin1.dll`.
   That is why `sane-win64\` replicates `usr\local\etc\sane.d` (config) and
   `usr\local\lib\sane` (backend DLLs). Do not move files around inside the tree.
@@ -90,9 +98,11 @@ USB scanner → WinUSB driver (Microsoft, installed with Zadig)
    600 DPI many minutes. Cold lamp = first scan slower. Normal.
 6. **SmartScreen**: unsigned exe → warning on first run on new PCs.
    "More info → Run anyway".
-7. **Formats**: PNG/JPEG/PDF/TIFF are produced directly by scanimage
-   (`--format=...`); the GUI performs no conversions. The on-screen display of
-   a finished scan is still PNG only (the other formats are not re-read).
+7. **Formats**: PNG/JPEG/TIFF are produced directly by scanimage
+   (`--format=...`). PDF is not: the bundled scanimage has no PDF writer, so
+   the GUI scans to PNG and converts with Pillow (`write_pdf`, which also builds
+   multi-page PDFs, appending one page at a time with each page's own DPI).
+   The on-screen display of a finished scan is PNG and PDF only.
 8. **Pillow** is a dependency since v1.1 (preview scaling, auto-crop). It is
    the only non-stdlib import; `tk.PhotoImage` could not do either.
 9. **Preview is always the full bed**, whatever the selection — it is the
@@ -181,7 +191,6 @@ Typical errors:
 ## 8. Future ideas (not requested, not started)
 
 - Custom icon for the exe (`--icon file.ico`).
-- Multi-page PDF (scanimage `--batch` + concatenation).
 - Model-dependent scan area (needed for sheetfed models, see §4.1).
 - UI language selection (currently English only).
 - Rotate / straighten the auto-detected document (currently axis-aligned only).
